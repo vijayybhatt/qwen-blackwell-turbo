@@ -1,0 +1,21 @@
+# Secrets & local config
+.env
+.env.*
+*.secret
+secrets.json
+api_key.txt
+
+# Runtime artifacts & caches
+__pycache__/
+*.py[cod]
+*.log
+*.pid
+.ipynb_checkpoints/
+models/
+runtime/
+*.gguf
+cloudflared
+
+# OS files
+.DS_Store
+Thumbs.db
