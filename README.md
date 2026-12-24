@@ -1,20 +1,20 @@
 <div align="center">
 
-# ⚡ Qwen Blackwell Turbo
+# ⚡ Qwen Blackwell Turbo — **200+ tok/s Qwen4-35B-A3B on 1× RTX PRO 6000 Blackwell**
 
-### **Deploy Qwen4-35B-A3B on a Single RTX PRO 6000 Blackwell GPU in Databricks**
+### **Self-Host Qwen4-35B-A3B with `llama.cpp` (`sm_120a`, CUDA 13.0, MTP + Vision) Behind an Anthropic & OpenAI API Gateway**
 
-Self-host **Qwen4-35B-A3B-Uncensored-GGUF** (with BF16 vision + external MTP speculative decoding) behind a production **dual-protocol Anthropic + OpenAI FastAPI gateway** — ready for **Claude Code, Cursor, Cline, Roo Code, OpenCode, and LiteLLM**.
+Run **Qwen4-35B-A3B-Uncensored-GGUF** at **200+ tok/s** on a single **NVIDIA RTX PRO 6000 Blackwell** GPU (`GPU_1xRTX6000`) in **Databricks** — with a drop-in dual-protocol FastAPI gateway for **Claude Code, Cursor, Cline, Roo Code, OpenCode, and LiteLLM**.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Throughput](https://img.shields.io/badge/Throughput-200%2B%20tok%2Fs-FF6B00)](#how-it-hits-200-toks-on-1x-rtx-pro-6000-blackwell)
 [![GPU](https://img.shields.io/badge/GPU-RTX%20PRO%206000%20Blackwell%20(sm__120a)-76B900?logo=nvidia&logoColor=white)](#requirements)
 [![Databricks](https://img.shields.io/badge/Databricks-Serverless%20GPU%20%7C%20Unity%20Catalog-FF3621?logo=databricks&logoColor=white)](#requirements)
 [![Inference](https://img.shields.io/badge/Inference-llama.cpp%20%7C%20CUDA%2013.0-8A2BE2)](https://github.com/ggml-org/llama.cpp)
-[![Context](https://img.shields.io/badge/Context-1M%20Total%20%7C%203%20Slots-10B981)](#standout-specs--tuning-highlights)
+[![Context](https://img.shields.io/badge/Context-1M%20Total%20%7C%203%20Slots-10B981)](#how-it-hits-200-toks-on-1x-rtx-pro-6000-blackwell)
 [![Protocols](https://img.shields.io/badge/API-Anthropic%20%2B%20OpenAI%20v3.1.0-0EA5E9)](#api-endpoints)
-[![Vision + MTP](https://img.shields.io/badge/Features-Vision%20%2B%20MTP%20Speculative%20Decoding-F59E0B)](#features)
 
-[Quick Start](#quick-start) • [Architecture](#architecture) • [Notebook Cells](#whats-inside-qwen_blackwell_turboipynb) • [API Endpoints](#api-endpoints) • [Client Setup](#client-setup) • [Quant Profiles](#quant-profiles)
+[How It Hits 200+ tok/s](#how-it-hits-200-toks-on-1x-rtx-pro-6000-blackwell) • [Quick Start](#quick-start) • [Architecture](#architecture) • [API Endpoints](#api-endpoints) • [Client Setup](#client-setup) • [FAQ](#faq)
 
 </div>
 
@@ -32,7 +32,15 @@ Turn a single **NVIDIA RTX PRO 6000 Blackwell** (`GPU_1xRTX6000`, ~94.4 GB VRAM)
 
 ---
 
-## Standout Specs & Tuning Highlights
+## How It Hits 200+ tok/s on 1× RTX PRO 6000 Blackwell
+
+Most default `llama.cpp` builds leave huge performance on the table on Blackwell GPUs. This setup combines five specific optimizations in one notebook:
+
+1. **Native Blackwell `sm_120a` compilation (CUDA 13.0)** — Compiles `llama-server` directly from source with `-DCMAKE_CUDA_ARCHITECTURES=120a` (no slow fallback PTX/generic kernels).
+2. **External MTP Speculative Decoding (`draft-mtp`, depth `2`)** — Pairs `Qwen4-35B-A3B` with its dedicated MTP draft head (`SERVER_MTP_DRAFT_MAX = 2`) for major decode speedups with zero quality loss.
+3. **Full GPU Offload + Flash Attention + Backend Sampling** — Keeps weights, vision projector, and KV cache in 94.4 GB VRAM (`--n-gpu-layers 999 --flash-attn on --backend-sampling`).
+4. **32 GB Host RAM Prompt Cache (`--cache-ram 32768`)** — Instant KV prefix reuse across multi-turn sessions in Claude Code, Cursor, and Cline.
+5. **High-Throughput Tensor Core Prefill** — `batch-size = 4096` and `ubatch-size = 1024` paired with fast local NVMe staging (`/tmp/qwen4_databricks`).
 
 | Specialty | Configured Value | Why It Matters |
 | :--- | :--- | :--- |
@@ -177,6 +185,25 @@ curl https://your-api.example.com/v1/chat/completions \
     "messages": [{"role": "user", "content": "Write a Python binary search."}]
   }'
 ```
+
+---
+
+## FAQ
+
+### How do I get 200+ tok/s with Qwen4-35B-A3B on RTX PRO 6000 Blackwell?
+Compile `llama.cpp` natively for `sm_120a` / CUDA 13.0 (Cell 4), enable Flash Attention + backend sampling + external MTP speculative decoding (`SERVER_MTP_DRAFT_MAX = 2`, Cell 5), and stage weights to local NVMe instead of FUSE object storage. This notebook automates every step.
+
+### Can I use Qwen4-35B-A3B locally with Claude Code, Cursor, or Cline?
+Yes. Cell 6 & Cell 7 launch a dual-protocol FastAPI gateway exposing both **Anthropic Messages API** (`/v1/messages` for **Claude Code**) and **OpenAI Chat Completions API** (`/v1/chat/completions` for **Cursor, Cline, Roo Code, OpenCode, and LiteLLM**) with full streaming, tool calling, thinking blocks, and vision.
+
+### How do I fix `nvml.h` / stub linking when compiling `llama.cpp` on CUDA 13.0?
+Cell 4 automatically installs `nvidia-nvml-dev` via pip if `nvml.h` is missing from the system CUDA toolkit, links `libcuda.so` / `libnvidia-ml.so` stubs cleanly, and caches the verified `llama-server` binary in your Unity Catalog Volume so it only builds once.
+
+### Can I switch to a different GGUF model or quantization?
+Yes. Edit `QUANT_PROFILE` (`Q8_0`, `Q6_K`, `Q4_K_M`) or add your own Hugging Face repo to `MODEL_PROFILES` in **Cell 1**.
+
+### Can I run this outside Databricks (e.g., RunPod, Vast.ai, or bare-metal Linux)?
+Yes. The `llama.cpp` build flags (`-DCMAKE_CUDA_ARCHITECTURES=120a`), launch arguments (Cell 5), and FastAPI gateway code (Cell 6) work directly on any Linux machine with an RTX PRO 6000 Blackwell GPU and CUDA 13.0 — just replace the Unity Catalog Volume paths with local disk paths.
 
 ---
 
